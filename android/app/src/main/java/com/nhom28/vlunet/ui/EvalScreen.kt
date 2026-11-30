@@ -5,18 +5,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nhom28.vlunet.AppViewModel
 import com.nhom28.vlunet.EvalRow
 import com.nhom28.vlunet.fmt
@@ -28,44 +28,51 @@ import com.nhom28.vlunet.ml.pixels
 fun EvalScreen(vm: AppViewModel, segmentation: Boolean) = Screen {
     val context = LocalContext.current
     val state = if (segmentation) vm.seg else vm.det
-    Text(
-        if (segmentation) "Instance Segmentation (YOLO11n-seg)" else "Object Detection (YOLO11n)",
-        style = MaterialTheme.typography.titleLarge,
-    )
-    Text(
-        "Pseudo ground-truth = YOLO trên ảnh sạch (conf ≥ 0.5). So ảnh suy giảm (trước) với ảnh khôi phục (sau), " +
-            "IoU theo ${if (segmentation) "mask" else "box"}. Ảnh chưa khôi phục sẽ được chạy bằng chế độ ${vm.backend.label}.",
-        fontSize = 13.sp,
-    )
-    Button(enabled = !vm.busy && vm.images.isNotEmpty(), onClick = { vm.evaluate(segmentation) }) {
-        Text("Chạy toàn bộ bộ test")
+    Panel(if (segmentation) "YOLO11n-seg: instance segmentation" else "YOLO11n: object detection") {
+        Hint(
+            "So kết quả trên ảnh suy giảm (trước) với ảnh đã khôi phục (sau). Chuẩn so sánh là kết quả trên " +
+                "ảnh sạch có độ tin cậy ≥ 0.5; IoU tính theo ${if (segmentation) "mask" else "box"}.",
+        )
+        Button(enabled = !vm.busy && vm.images.isNotEmpty(), onClick = { vm.evaluate(segmentation) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Chạy toàn bộ bộ test")
+        }
+        Hint("Ảnh chưa khôi phục sẽ chạy bằng chế độ ${vm.backend.label} (đổi ở tab Khôi phục). Trên CPU có thể mất nhiều phút.")
     }
-    if (state.rows.isEmpty()) return@Screen
+    if (state.rows.isEmpty()) {
+        Hint("Chưa có kết quả. Bấm nút phía trên để tính mAP.")
+        return@Screen
+    }
     MapTable("mAP@0.5", state.rows) { it.before.first to it.after.first }
     MapTable("mAP@0.5:0.95", state.rows) { it.before.second to it.after.second }
 
-    HorizontalDivider()
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        itemsIndexed(state.items) { i, item ->
-            FilterChip(selected = state.selected == i, onClick = { state.selected = i }, label = { Text(item.image.id.removeSuffix(".png")) })
-        }
-    }
     val item = state.items.getOrNull(state.selected) ?: return@Screen
     val clean = remember(item) { draw(item.image.gt(context)!!, item.gt, vm.labels) }
     val before = remember(item) { draw(item.image.input(context), item.input, vm.labels) }
     val after = remember(item) { draw(item.restored, item.output, vm.labels) }
-    LabeledImage("Ảnh sạch – pseudo-GT (${item.gt.size} vật thể)", clean)
-    LabeledImage("Ảnh suy giảm (${item.input.size} vật thể)", before)
-    LabeledImage("Ảnh khôi phục (${item.output.size} vật thể)", after)
+    Panel("Xem từng ảnh") {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(state.items) { i, it ->
+                FilterChip(selected = state.selected == i, onClick = { state.selected = i }, label = { Text(it.image.id.removeSuffix(".png")) })
+            }
+        }
+        LabeledImage("Ảnh khôi phục (${item.output.size} vật thể)", after)
+        LabeledImage("Ảnh suy giảm (${item.input.size} vật thể)", before)
+        LabeledImage("Ảnh sạch, làm chuẩn (${item.gt.size} vật thể)", clean)
+    }
 }
 
 @Composable
-private fun MapTable(title: String, rows: List<EvalRow>, values: (EvalRow) -> Pair<Double, Double>) {
-    Text(title, style = MaterialTheme.typography.titleMedium)
+private fun MapTable(title: String, rows: List<EvalRow>, values: (EvalRow) -> Pair<Double, Double>) = Panel(title) {
     TableRow(listOf("Loại (số ảnh)", "Trước", "Sau", "Δ"), header = true)
+    HorizontalDivider()
     rows.forEach {
         val (before, after) = values(it)
-        TableRow(listOf("${it.name} (${it.count})", fmt(before), fmt(after), fmt(after - before)), header = it.name == "Tổng")
+        val delta = after - before
+        if (it.name == "Tổng") HorizontalDivider()
+        TableRow(
+            listOf("${it.name} (${it.count})", fmt(before), fmt(after), (if (delta > 0) "+" else "") + fmt(delta)),
+            header = it.name == "Tổng", colors = mapOf(3 to deltaColor(delta)),
+        )
     }
 }
 

@@ -77,12 +77,25 @@ class ParityTest {
 
     /** Chế độ GPU: chạy được, hoặc báo UnsupportedOperationException ("Không hỗ trợ"), không được crash. */
     @Test fun gpuRunsOrReportsUnsupported() {
-        try {
-            TfModel(app, "yolo11n_fp32.tflite", true).close()
-            Log.i(TAG, "PARITY gpu: hỗ trợ")
-        } catch (e: UnsupportedOperationException) {
-            Log.i(TAG, "PARITY gpu: ${e.message}")
+        for (name in app.assets.list("models")!!.sorted()) {
+            val result = try {
+                TfModel(app, name, true).close()
+                "hỗ trợ"
+            } catch (e: UnsupportedOperationException) {
+                e.message.orEmpty().replace('\n', ' ').take(900)
+            }
+            Log.i(TAG, "PARITY gpu $name: $result")
         }
+    }
+
+    /** Ảnh trong suốt từ thư viện phải được trải lên nền trắng (trước đây ra mảng đen sau khi khôi phục). */
+    @Test fun transparentImageIsFlattenedToWhite() {
+        val file = java.io.File(app.cacheDir, "alpha.png")
+        val empty = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+        file.outputStream().use { empty.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        val (bitmap, _) = loadFromUri(app, android.net.Uri.fromFile(file))
+        file.delete()
+        assertEquals(android.graphics.Color.WHITE, bitmap.getPixel(3, 3))
     }
 
     /** Ảnh nhỏ hơn 1 tile (cả cạnh lẻ): không crash, giữ đúng kích thước. */
@@ -97,9 +110,23 @@ class ParityTest {
     }
 
     /** 1 ảnh mỗi loại: khôi phục trên thiết bị (CPU) phải gần giống output TFLite tiled của Python. */
-    @Test fun restoreMatchesReference() {
+    @Test fun restoreMatchesReference() = checkRestore(Backend.CPU)
+
+    /** Như trên, cho GPU và GPU+CPU. Bỏ qua (không tính đạt) nếu thiết bị không hỗ trợ GPU. */
+    @Test fun restoreOnGpuMatchesReference() = checkRestore(Backend.GPU)
+
+    @Test fun restoreHybridMatchesReference() = checkRestore(Backend.HYBRID)
+
+    private fun checkRestore(backend: Backend) {
         assumeTrue("chưa có model VLU-Net", app.assets.list("models")!!.contains("vlunet_256_fp32.tflite"))
-        VluNetRestorer(app, Backend.CPU).use { model ->
+        val restorer = try {
+            VluNetRestorer(app, backend)
+        } catch (e: UnsupportedOperationException) {
+            Log.i(TAG, "PARITY restore ${backend.label}: ${e.message.orEmpty().take(300)}")
+            assumeTrue("thiết bị không hỗ trợ GPU", false)
+            return
+        }
+        restorer.use { model ->
             for (image in images.groupBy { it.type }.values.map { it.first() }) {
                 val reference = refImage(image) ?: continue
                 val input = image.input(app)
@@ -109,7 +136,7 @@ class ParityTest {
                 val parity = Metrics.psnr(result.bitmap.pixels(), reference.pixels())
                 val gt = image.gt(app)!!
                 Log.i(
-                    TAG, "PARITY restore ${image.id} vsRef=${fmt(parity, 2)}dB input=${fmt(psnrOrNull(input, gt)!!, 2)} " +
+                    TAG, "PARITY restore ${backend.label} ${image.id} vsRef=${fmt(parity, 2)}dB input=${fmt(psnrOrNull(input, gt)!!, 2)} " +
                         "restored=${fmt(psnrOrNull(result.bitmap, gt)!!, 2)} ref=${fmt(psnrOrNull(reference, gt)!!, 2)} tiles=${result.tiles} ms=${fmt(result.totalMs, 0)}"
                 )
                 assertTrue("${image.id}: PSNR so với tham chiếu chỉ $parity dB", parity > 35)
