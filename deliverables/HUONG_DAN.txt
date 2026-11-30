@@ -1,0 +1,46 @@
+HƯỚNG DẪN SỬ DỤNG – VLU-Net All-in-One Image Restoration (Nhóm 28)
+
+1. CÀI ĐẶT
+- Điện thoại Android 10 trở lên (arm64), còn trống khoảng 2 GB, nên có từ 6 GB RAM.
+- Tải APK theo link: <ĐIỀN LINK APK SAU KHI UPLOAD>
+- Cho phép "Cài ứng dụng không rõ nguồn gốc" rồi mở file APK.
+- Ứng dụng chạy hoàn toàn trên máy, không cần mạng và không xin quyền.
+
+2. CÁCH DÙNG (4 tab ở thanh dưới)
+a) Khôi phục
+   - Chọn loại suy giảm (Sương mù, Mưa, Nhiễu, Nhoè, Thiếu sáng) rồi chạm một ảnh test, hoặc "Chọn từ thư viện"
+     (ảnh có cạnh dài > 1024 được thu nhỏ còn 1024).
+   - Chọn chế độ GPU / GPU+CPU / CPU, bấm "Khôi phục". Ảnh lớn hơn 256x256 được chia tile 256x256
+     (chồng lấn 128 px), khôi phục từng tile rồi ghép về đúng kích thước gốc.
+   - Chạm vào ảnh để phóng to. Xem số tile, thời gian CLIP / VLU-Net, PSNR so với ảnh sạch.
+   - "Lưu ảnh" lưu PNG vào Pictures/VLUNet_N28/.
+   - "Khôi phục tất cả ảnh test" chạy lần lượt cả bộ (CPU có thể mất nhiều phút).
+b) Phát hiện (YOLO11n object detection)
+   - "Chạy toàn bộ bộ test": tự khôi phục ảnh còn thiếu rồi tính mAP@0.5 và mAP@0.5:0.95 theo box,
+     trước (ảnh suy giảm) và sau (ảnh khôi phục).
+   - Chuẩn so sánh (pseudo ground-truth) là kết quả YOLO trên ảnh sạch với độ tin cậy >= 0.5.
+c) Phân đoạn (YOLO11n-seg instance segmentation)
+   - Thao tác độc lập với (b), mAP tính theo mask.
+d) Benchmark
+   - Chọn chế độ, bấm "Chạy benchmark": mỗi chế độ 5 lần warm-up rồi đo 50 lần, hiển thị trung bình,
+     độ lệch chuẩn, min, max. "Xuất CSV" ghi Download/VLUNet_N28_benchmark.csv.
+
+3. ĐỊNH NGHĨA 3 CHẾ ĐỘ BENCHMARK
+- GPU:      CLIP encoder và VLU-Net chạy GPU delegate (fp32, không giảm xuống fp16).
+- GPU+CPU:  CLIP encoder chạy CPU (XNNPACK, 4 luồng), VLU-Net chạy GPU delegate.
+- CPU:      cả hai chạy CPU (XNNPACK, 4 luồng).
+Op nào GPU delegate không hỗ trợ thì TFLite tự đẩy về CPU. Thiết bị không có GPU delegate sẽ hiện "Không hỗ trợ".
+
+4. NGUỒN MODEL / WEIGHTS
+- VLU-Net (CVPR 2025): https://github.com/xianggkl/VLU-Net, checkpoint 5task_vlunet.ckpt + clip_tuned.pth
+  (pretrained_ckpt.7z: https://drive.google.com/file/d/1214SfTO5LDMr3Ck_aVVUuZhuqhteMJ7P/view)
+- CLIP ViT-B/32 (laion2b_s34b_b79k) qua open_clip.
+- YOLO11n, YOLO11n-seg: Ultralytics, pretrain COCO.
+- Bốn file TFLite fp32 đã convert: <ĐIỀN LINK THƯ MỤC models/>
+
+5. BUILD LẠI TỪ SOURCE
+- Giải nén Nhom28_source.zip. Đặt 4 file .tflite vào thư mục models/ và (tuỳ chọn) ảnh test vào
+  data/test_images/<haze|rain|noise|blur|lowlight>/{input,gt}/, cùng cấp với thư mục android/.
+- Mở android/ bằng Android Studio (SDK 35), hoặc: cd android && gradlew assembleDebug
+- Chạy unit test: gradlew testDebugUnitTest
+- Tạo lại file TFLite: các script trong colab/ (chạy trên Linux/WSL).
