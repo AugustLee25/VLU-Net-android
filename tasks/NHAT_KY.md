@@ -121,3 +121,5 @@ Chạy lại: `colab/T01_setup.sh` → `T01_deps.sh` (WSL) → `~/vlu/venv-ml/bi
 - Chồng lấn đo lại trên 40 ảnh tách riêng: 32/64/96/128 px = 28.24/28.40/28.70/28.90 dB.
 - Benchmark emulator Android 15 (GPU RTX 4070 của PC), ms/tile: GPU 201.5±4.8, GPU+CPU 272.3±3.6, CPU 4999±46 (deliverables/benchmark_emulator_android15.csv). Không đại diện cho điện thoại.
 - Chạy lại bộ ca thử Android 10 với bản code cuối: 29/29 đạt (TC09 phải so lại bằng `py -X utf8`, script thiếu cờ này; ảnh lưu so Python 94.7 dB). TC28/29: chọn GPU báo "Không hỗ trợ", không crash.
+- Build từ bản clone mới (chỉ thêm 4 file .tflite): assembleDebug + unit 7/7 đạt. Zip source giải nén ra build được (không kèm model, ảnh test).
+- Đóng gói: APK 606 MB (ký v2, CN=Nhom28), zip source 48 file, test_images 5 loại x (input, gt, restored) x 4. APK release cài trên emulator: Android 10 CPU và Android 15 GPU đều ra 33.27 dB với ảnh mưa, không crash.

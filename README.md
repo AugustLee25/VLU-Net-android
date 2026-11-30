@@ -175,7 +175,7 @@ emulator -avd <tên AVD API 35> -gpu host -feature GLESDynamicVersion,Vulkan,Gue
 - Chưa chạy trên điện thoại thật. Số GPU trong bảng đo trên emulator dùng GPU của PC; điện thoại sẽ chậm hơn nhiều và thường đi qua OpenCL, một backend chưa được kiểm ở đây.
 - Chạy CPU chậm (vài giây mỗi tile). Chồng lấn 128 px cho PSNR cao hơn 32 px nhưng nhiều tile hơn khoảng 53%. Đo lại trên 40 ảnh không nằm trong bộ test: 32 / 64 / 96 / 128 px cho 28.24 / 28.40 / 28.70 / 28.90 dB (`colab/T08_overlap.py --heldout`).
 - Bộ ảnh test nhỏ (4 ảnh mỗi loại), chọn theo việc có vật thể.
-- APK khoảng 570 MB vì chứa model fp32; khi khôi phục bằng CPU app dùng khoảng 2 GB RAM (nên có máy 6 GB trở lên).
+- APK khoảng 580 MB vì chứa model fp32; khi khôi phục bằng CPU app dùng khoảng 2 GB RAM (nên có máy 6 GB trở lên).
 
 ## Công việc đã thực hiện
 
@@ -196,7 +196,7 @@ Mô tả từng task ở `tasks/T00…T14`, số liệu chi tiết ở [`tasks/N
 | T10, T11 | Detection và segmentation, mAP trước/sau trên máy | `ParityTest`: mAP tổng lệch Python ≤ 0.001 | Xong |
 | T12 | Benchmark warm-up 5 + 50 lần, bảng và xuất CSV | Chạy đủ 3 chế độ trên emulator Android 15 | Xong trên emulator; chờ số điện thoại thật |
 | T13 | 7 unit test + 8 test trên thiết bị; bộ ca thử tay cho Android 10 và cho GPU trên Android 15 | `testDebugUnitTest`, `connectedDebugAndroidTest` | Một phần: chưa có máy thật |
-| T14 | APK release, zip source, ảnh test, hướng dẫn | `deliverables/dong_goi.sh` | Một phần: chưa upload Drive/Teams, `HUONG_DAN.txt` còn 2 link trống |
+| T14 | APK release, zip source, ảnh test, hướng dẫn | `deliverables/dong_goi.sh`; APK release cài và khôi phục được trên emulator (Android 10 CPU, Android 15 GPU); build lại được từ bản clone mới và từ zip source | Một phần: chưa upload Drive/Teams, `HUONG_DAN.txt` còn 2 link trống |
 
 ## Điểm cần soát (dành cho người review)
 
@@ -205,7 +205,7 @@ Mô tả từng task ở `tasks/T00…T14`, số liệu chi tiết ở [`tasks/N
 3. **Phương pháp mAP.** Chuẩn so sánh là YOLO trên ảnh sạch (pseudo ground-truth), mỗi loại 4 ảnh chọn theo vật thể; thiếu sáng quá ít vật thể.
 4. **Soát code.** Phần lớn Kotlin do agent viết rồi được đọc lại; không phải do người đọc từng dòng.
 5. **Nguyên nhân chưa xác nhận:** lỗi mọi box bằng 0 ở lần detect đầu (đã né, nghi do ART).
-6. **Tài nguyên:** APK khoảng 570 MB, khoảng 2 GB RAM khi chạy CPU.
+6. **Tài nguyên:** APK khoảng 580 MB, khoảng 2 GB RAM khi chạy CPU.
 7. **Bản quyền:** repo công khai chứa ảnh từ các bộ dữ liệu nghiên cứu, dùng YOLO11 (AGPL-3.0), chưa có file `LICENSE`.
 
 ## Lỗi gặp phải và cách sửa
