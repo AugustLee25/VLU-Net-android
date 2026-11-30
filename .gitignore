@@ -1,0 +1,23 @@
+# bi mat
+*token*
+*.jks
+*.keystore
+local.properties
+# file lon / du lieu tai ve
+weights/
+models/*.tflite
+data/ref/
+tai_lieu/
+android/**/build/
+android/.gradle/
+android/.kotlin/
+android/.idea/
+android/**/assets/models/
+android/**/assets/test_images/
+deliverables/*.apk
+deliverables/*.zip
+.venv*/
+__pycache__/
+deliverables/test_images/
+# ban clone rieng cua repo nay
+github/
