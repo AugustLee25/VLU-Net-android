@@ -115,6 +115,7 @@ weights/        (không nằm trong git) checkpoint gốc
 File `.tflite` quá lớn nên không nằm trong git. Tải weights của tác giả (6.1 GB) rồi export:
 
 ```bash
+mkdir -p weights models
 uvx gdown 1214SfTO5LDMr3Ck_aVVUuZhuqhteMJ7P -O weights/pretrained_ckpt.7z
 cd weights && 7z e pretrained_ckpt.7z -o. 5task_vlunet.ckpt clip_tuned.pth -r && cd ..
 
@@ -158,6 +159,39 @@ adb shell "setprop dalvik.vm.heapgrowthlimit 256m; setprop dalvik.vm.heapsize 57
 - Chạy CPU chậm (vài giây mỗi tile). Chồng lấn 128 px cho PSNR cao hơn 0.47 dB so với 32 px nhưng nhiều tile hơn khoảng 53% (`colab/T08_overlap.py`).
 - Bộ ảnh test nhỏ (4 ảnh mỗi loại), chọn theo việc có vật thể.
 - APK khoảng 570 MB vì chứa model fp32; khi khôi phục bằng CPU app dùng khoảng 2 GB RAM (nên có máy 6 GB trở lên).
+
+## Công việc đã thực hiện
+
+Mô tả từng task ở `tasks/T00…T14`, số liệu chi tiết ở [`tasks/NHAT_KY.md`](tasks/NHAT_KY.md). "Xong" nghĩa là đã chạy kiểm trên PC hoặc emulator Android 10; chưa có gì được chạy trên điện thoại thật.
+
+| Task | Nội dung đã làm | Bằng chứng kiểm | Trạng thái |
+|---|---|---|---|
+| T00 | Android Studio, SDK 35, emulator API 29; môi trường Python trong WSL (thay Colab) | Build debug và release được | Xong; thiếu điện thoại thật |
+| T01 | Tải repo + weights, nạp `5task_vlunet.ckpt` (`strict=True`, 615 + 628 key) | `colab/T01_*.sh` | Xong |
+| T02 | 20 cặp ảnh test 5 loại; ảnh blur cắt ở độ phân giải gốc | `data/test_images/README.txt` | Xong |
+| T03 | PSNR/SSIM tham chiếu PyTorch; kiểm haze trên 50 ảnh ngẫu nhiên | `T03_reference.py`, `T03_check.py` | Xong |
+| T04 | Export CLIP + VLU-Net sang TFLite fp32, viết lại các phép để graph 4D | Lệch so PyTorch ≤ 0.006 dB; GPU Analyzer tương thích | Xong; GPU thật chưa thử |
+| T05 | Export YOLO11n / seg, decode + mAP bằng numpy | Trùng ultralytics 123/123 (det), 118/118 (seg) | Xong |
+| T06 | Khung app Compose, 4 màn hình, model đặt trong assets | Build được | Xong |
+| T07 | Backend GPU / GPU+CPU / CPU, fp32, suy luận trên 1 thread riêng | CPU chạy; GPU báo "Không hỗ trợ" trên emulator | CPU xong; GPU chưa kiểm |
+| T08 | Chia tile 256, chồng lấn 128, ghép về kích thước gốc; CLIP bicubic anti-alias | Unit test; ảnh trên Android khớp Python 95–103 dB | Xong |
+| T09 | Màn khôi phục: trước/sau, PSNR, thời gian, huỷ, lưu ảnh, chọn ảnh từ máy | Thử khôi phục, xoay, đổi tab, huỷ, bấm liên tục | **"Lưu ảnh" và "Chọn từ thư viện" chưa thử** |
+| T10, T11 | Detection và segmentation, mAP trước/sau trên máy | `ParityTest`: mAP tổng lệch Python ≤ 0.001 | Xong |
+| T12 | Benchmark warm-up 5 + 50 lần, bảng và xuất CSV | Chạy trên emulator | CPU xong; GPU / GPU+CPU chờ điện thoại |
+| T13 | 7 unit test + 5 instrumented test đạt | `testDebugUnitTest`, `connectedDebugAndroidTest` | Một phần: chưa có máy thật |
+| T14 | APK release, zip source, ảnh test, hướng dẫn | `deliverables/dong_goi.sh` | Một phần: chưa upload Drive/Teams, `HUONG_DAN.txt` còn 2 link trống |
+
+## Điểm cần soát (dành cho người review)
+
+1. **GPU trên máy thật.** `ml/Backend.kt` chỉ bật GPU khi `CompatibilityList` báo hỗ trợ; danh sách này dè dặt nên có thể từ chối nhầm máy có GPU. Cân nhắc thử tạo delegate với tuỳ chọn mặc định khi máy không có trong danh sách. Hai model VLU chưa từng chạy với GPU delegate (LiteRT 1.4.2; có op `GELU`, `FULLY_CONNECTED` v5).
+2. **Định nghĩa "một phần GPU/CPU"** đang là CLIP trên CPU, VLU-Net trên GPU. Cần chắc thầy chấp nhận cách hiểu này.
+3. **Chọn độ chồng lấn trên tập test.** 128 px được chọn bằng cách đo trên chính 20 ảnh dùng để báo cáo, không phải tập tách riêng, nên mức tăng 0.47 dB có thể lạc quan.
+4. **Phương pháp mAP.** Chuẩn so sánh là YOLO trên ảnh sạch (pseudo ground-truth), mỗi loại 4 ảnh chọn theo vật thể; thiếu sáng quá ít vật thể.
+5. **Mức độ soát code.** Phần lớn Kotlin do agent viết. Đã đọc lại: `Tiler`, `VluNetRestorer`, `YoloDetector`, `Metrics`, `Backend`, `Benchmark`, `Bicubic`, `Images`. Chưa đọc từng dòng: `AppViewModel`, `YoloSegmenter`, `TestImages`, `MainActivity`, `ui/`.
+6. **Chưa thử:** "Lưu ảnh", "Chọn từ thư viện", build lại từ một bản clone mới hoàn toàn.
+7. **Nguyên nhân chưa xác nhận:** lỗi mọi box bằng 0 ở lần detect đầu (đã né, nghi do ART).
+8. **Tài nguyên:** APK khoảng 570 MB, khoảng 2 GB RAM khi chạy CPU.
+9. **Bản quyền:** repo công khai chứa ảnh từ các bộ dữ liệu nghiên cứu, dùng YOLO11 (AGPL-3.0), chưa có file `LICENSE`.
 
 ## Lỗi gặp phải và cách sửa
 
