@@ -29,13 +29,10 @@ class VluNetRestorer(context: Context, val backend: Backend) : Closeable {
     private val imageOut = floatBuffer(Tiler.T * Tiler.T * 3)
     private val out = FloatArray(Tiler.T * Tiler.T * 3)
 
-    // Map input theo shape (không theo index): [1,256,256,3] là ảnh, [1,512] là vector suy giảm.
-    private val imageFirst = vlu.inputShapes.let { shapes ->
-        require(shapes.size == 2 && shapes.any { it.contentEquals(intArrayOf(1, 256, 256, 3)) } &&
-            shapes.any { it.contentEquals(intArrayOf(1, 512)) }) {
-            "Input VLU-Net không đúng: ${shapes.joinToString { it.contentToString() }}"
-        }
-        shapes[0].size == 4
+    // Map input theo kích thước (không theo index): 256×256×3 là ảnh, 512 là vector suy giảm.
+    private val imageFirst = vlu.inputSizes.let { sizes ->
+        require(sizes.size == 2 && Tiler.T * Tiler.T * 3 in sizes && 512 in sizes) { "Input VLU-Net không đúng: $sizes" }
+        sizes[0] != 512
     }
 
     /** CLIP nhìn toàn ảnh: cạnh ngắn -> 224, center crop 224, normalize. */

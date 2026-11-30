@@ -50,7 +50,7 @@ for loai, name, inp, gt in test_pairs():
 
     def tile_fn(tile):
         t0 = time.time()
-        out = run(vlu_it, tile[None], deg)[0]
+        out = run(vlu_it, tile[None], deg)[0].clip(0, 1)  # model khong tu clamp (nhu app)
         times.append(time.time() - t0)
         return out
 

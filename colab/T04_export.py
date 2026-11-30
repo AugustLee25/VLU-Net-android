@@ -38,6 +38,35 @@ def ln_forward(self, x):  # net.Final.LayerNorm: bo reshape 'b c h w -> b (h w) 
     return layernorm_nchw(x, self.body.weight, self.body.bias)
 
 
+def l2norm(x, p=2.0, dim=1, eps=1e-12):
+    """= F.normalize(x, dim=dim). F.normalize thanh op L2_NORMALIZATION ma GPU delegate khong ho tro:
+    chi 109/2943 op chay tren GPU (thay khi chay tren thiet bi; TFLite Analyzer KHONG bao)."""
+    return x * torch.rsqrt(torch.clamp((x * x).sum(dim, keepdim=True), min=eps * eps))
+
+
+def mdta(self, q, k, v, h, w):
+    """Attention theo kenh, TUNG DAU MOT: q,k,v [1, heads*c, h, w]. GPU delegate doi moi tensor batch = 1; dang goc
+    [1,head,c,hw] bi converter gop head vao batch ("Batch size mismatch, expected 1 but got ...")."""
+    c = q.shape[1] // self.num_heads
+    out = []
+    for i, t in enumerate(self.temps):
+        qi, ki, vi = (x[:, i * c:(i + 1) * c].reshape(1, c, h * w) for x in (q, k, v))
+        qi, ki = l2norm(qi, dim=-1), l2norm(ki, dim=-1)
+        attn = torch.softmax((qi @ ki.transpose(1, 2)) * t, dim=-1)
+        out.append(attn @ vi)
+    return self.project_out(torch.cat(out, dim=1).reshape(1, q.shape[1], h, w))
+
+
+def attn_forward(self, x):
+    q, k, v = self.qkv_dwconv(self.qkv(x)).chunk(3, dim=1)
+    return mdta(self, q, k, v, x.shape[-2], x.shape[-1])
+
+
+def cross_forward(self, x, de):
+    q, v = self.qv_dwconv(self.qv(x)).chunk(2, dim=1)
+    return mdta(self, q, self.k_dwconv(self.k(de)), v, x.shape[-2], x.shape[-1])
+
+
 class Unshuffle4D(nn.Module):
     """PixelUnshuffle(2) = depthwise conv 2x2 stride 2, trong so co dinh (converter goc sinh batch=4)."""
 
@@ -71,7 +100,13 @@ class Shuffle4D(nn.Module):
 def patch_vlunet(net):
     import net.Final as final
 
+    torch.nn.functional.normalize = l2norm  # Attention / CrossAttention goi qua torch.nn.functional
     final.GDM.forward = gdm_forward
+    final.Attention.forward = attn_forward
+    final.CrossAttention.forward = cross_forward
+    for m in net.modules():
+        if isinstance(m, (final.Attention, final.CrossAttention)):
+            m.temps = [float(t) for t in m.temperature.detach().flatten()]
     final.LayerNorm.forward = ln_forward
     for m in net.modules():
         if isinstance(m, nn.Sequential) and len(m) == 2:
@@ -108,14 +143,35 @@ class Block4D(nn.Module):
         c, l = x.shape[1], x.shape[3]
         d = c // self.heads
         y = layernorm_nchw(x, self.ln1.weight, self.ln1.bias)
-        q = self.q(y).reshape(1, self.heads, d, l)
-        k = self.k(y).reshape(1, self.heads, d, l)
-        v = self.v(y).reshape(1, self.heads, d, l)
-        attn = torch.softmax((q.transpose(2, 3) @ k) * (d ** -0.5), dim=-1)  # [1,h,L,L]
-        y = (v @ attn.transpose(2, 3)).reshape(1, c, 1, l)
+        q, k, v = self.q(y), self.k(y), self.v(y)  # [1,C,1,L]
+        heads = []
+        for i in range(self.heads):  # tung dau mot de batch luon = 1 (xem mdta)
+            qi, ki, vi = (t[:, i * d:(i + 1) * d].reshape(1, d, l) for t in (q, k, v))
+            attn = torch.softmax((qi.transpose(1, 2) @ ki) * (d ** -0.5), dim=-1)  # [1,L,L]
+            heads.append(vi @ attn.transpose(1, 2))
+        y = torch.cat(heads, dim=1).reshape(1, c, 1, l)
         x = x + self.out(y)
         y = layernorm_nchw(x, self.ln2.weight, self.ln2.bias)
         return x + self.fc2(F.gelu(self.fc1(y)))
+
+
+class Adapter4D(nn.Module):
+    """Adapter 3 lop tren [1,512,1,1]. Dang [1,512] goc sinh ADD/MUL broadcast [1,1,512]x[1,512] (GPU khong ho tro)."""
+
+    def __init__(self, adapter):
+        super().__init__()
+        self.layers = nn.ModuleList(conv1x1(m.weight, m.bias) if isinstance(m, nn.Linear) else m for m in adapter)
+
+    def forward(self, x):
+        for m in self.layers:
+            if isinstance(m, nn.Conv2d):
+                x = m(x)
+            elif isinstance(m, nn.LayerNorm):
+                x = layernorm_nchw(x, m.weight, m.bias)
+            else:
+                assert isinstance(m, nn.GELU), m
+                x = F.gelu(x)
+        return x
 
 
 class Clip4D(nn.Module):
@@ -130,7 +186,7 @@ class Clip4D(nn.Module):
         self.register_buffer("pos", v.positional_embedding.detach().t()[None, :, None, :])  # [1,C,1,L]
         self.blocks = nn.ModuleList(Block4D(b) for b in v.transformer.resblocks)
         self.proj = conv1x1(v.proj.t())
-        self.adapter = enc.adapter
+        self.adapter = Adapter4D(enc.adapter)
 
     def forward(self, image):
         x = self.conv1(image.permute(0, 3, 1, 2))  # [1,768,7,7]
@@ -140,18 +196,22 @@ class Clip4D(nn.Module):
         for blk in self.blocks:
             x = blk(x)
         x = layernorm_nchw(x[:, :, :, :1], self.ln_post.weight, self.ln_post.bias)
-        return self.adapter(self.proj(x).reshape(1, -1))
+        return self.adapter(self.proj(x)).reshape(1, -1)
 
 
 class VluWrap(nn.Module):
-    """image [1,256,256,3] [0,1] NHWC + deg [1,512] -> [1,256,256,3] clamp [0,1]."""
+    """image [1,256,256,3] [0,1] NHWC + deg [1,512] -> [1,256,256,3], CHUA clamp.
+
+    Clamp [0,1] nam o phia goi (Kotlin readTile, T04_verify): trong graph no thanh op RELU_0_TO_1,
+    op duy nhat GPU delegate khong chay duoc.
+    """
 
     def __init__(self, net):
         super().__init__()
         self.net = net
 
     def forward(self, image, deg):
-        return self.net(image.permute(0, 3, 1, 2), deg).clamp(0, 1).permute(0, 2, 3, 1)
+        return self.net(image.permute(0, 3, 1, 2), deg).permute(0, 2, 3, 1)
 
 
 def main():
