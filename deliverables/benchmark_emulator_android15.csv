@@ -1,0 +1,17 @@
+# Google sdk_gphone64_x86_64 · Android 15 (API 35) · SoC ranchu · 4 nhân CPU; warmup=5; runs=50
+che_do,chi_so,mean_ms,std_ms,min_ms,max_ms,ghi_chu
+GPU,clip,16.41,4.34,11.76,28.86,
+GPU,vlunet,185.06,2.14,173.10,191.45,
+GPU,tong_1_tile,201.47,4.75,191.86,214.15,
+GPU,end_to_end,220.95,6.79,207.97,238.35,
+GPU,khoi_tao,3418.85,,,,
+GPU+CPU,clip,85.60,2.70,82.38,96.67,
+GPU+CPU,vlunet,186.68,2.41,185.63,201.67,
+GPU+CPU,tong_1_tile,272.29,3.56,268.39,286.11,
+GPU+CPU,end_to_end,290.65,5.37,283.70,314.37,
+GPU+CPU,khoi_tao,1952.41,,,,
+CPU,clip,90.42,4.70,84.01,104.87,
+CPU,vlunet,4908.61,46.07,4790.83,5027.99,
+CPU,tong_1_tile,4999.03,46.19,4878.75,5131.71,
+CPU,end_to_end,5017.42,46.90,4893.84,5150.20,
+CPU,khoi_tao,500.58,,,,

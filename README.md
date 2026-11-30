@@ -12,12 +12,12 @@ Bài tập lớn môn Phát triển Ứng dụng Di động, Nhóm 28.
 
 | Yêu cầu | Cách đáp ứng | Trạng thái |
 |---|---|---|
-| Android 10+ | `minSdk 29`, `targetSdk 35`, Kotlin + Jetpack Compose | Đã chạy trên emulator Android 10 |
+| Android 10+ | `minSdk 29`, `targetSdk 35`, Kotlin + Jetpack Compose | Đã chạy trên emulator Android 10 và 15 |
 | Khôi phục 5 loại suy giảm, có ảnh test | 20 cặp ảnh từ tập test của paper trong `data/test_images/`, hoặc chọn ảnh từ máy | Đã kiểm |
 | TFLite fp32, đầu vào 256×256 | `vlunet_256_fp32.tflite` + `clip_encoder_fp32.tflite` | Đã kiểm |
 | Ảnh lớn: chia tile, khôi phục, ghép đúng kích thước gốc | Tile 256, chồng lấn 128 px, trộn theo trọng số | Đã kiểm (unit test + so với Python) |
 | So sánh mAP trước/sau (detection, segmentation, độc lập) | YOLO11n và YOLO11n-seg chạy trên máy, hai màn hình riêng | Đã kiểm |
-| Benchmark 3 chế độ, warm-up 5 + trung bình 50 lần | Màn Benchmark, xuất CSV | CPU đã đo trên emulator. **GPU chưa đo: cần điện thoại thật** |
+| Benchmark 3 chế độ, warm-up 5 + trung bình 50 lần | Màn Benchmark, xuất CSV | Đã chạy đủ 3 chế độ trên emulator (GPU của PC). **Số trên điện thoại thật chưa đo** |
 
 ## Kết quả
 
@@ -50,21 +50,21 @@ Loại thiếu sáng chỉ có 4 vật thể chuẩn (detection) và 1 (segmenta
 
 ### Khớp giữa Android và Python
 
-- Ảnh khôi phục trên Android so với TFLite chạy bằng Python: PSNR **95–103 dB** (gần như trùng từng pixel).
+- Ảnh khôi phục trên Android so với TFLite chạy bằng Python (1 ảnh mỗi loại), PSNR càng cao càng giống: CPU **≥ 94 dB**, GPU và GPU+CPU **≥ 92 dB** (gần như trùng từng pixel).
 - mAP tổng trên Android lệch Python không quá 0.001.
 - TFLite so với PyTorch: lệch PSNR tối đa 0.006 dB.
 
 ### Tốc độ
 
-Đo trong app: 5 lần warm-up, trung bình 50 lần, 1 tile 256×256. Thiết bị đo là **emulator** Android 10 x86_64 (4 nhân) trên PC i5-13600KF, **không đại diện cho điện thoại**.
+Đo trong app: 5 lần warm-up, trung bình 50 lần, 1 tile 256×256. Thiết bị đo là **emulator** Android 15 x86_64 (4 nhân CPU) trên PC i5-13600KF, GPU là **RTX 4070 của PC**, nên **không đại diện cho điện thoại**. Số gốc: [`deliverables/benchmark_emulator_android15.csv`](deliverables/benchmark_emulator_android15.csv).
 
-| Chế độ | CLIP (ms) | VLU-Net (ms) | Tổng 1 tile (ms) |
-|---|---|---|---|
-| GPU | không hỗ trợ trên emulator | | |
-| GPU+CPU | không hỗ trợ trên emulator | | |
-| CPU | 83.8 ± 2.3 | 4917 ± 76 | 5001 ± 76 |
+| Chế độ | CLIP (ms) | VLU-Net (ms) | Tổng 1 tile (ms) | Khởi tạo (ms) |
+|---|---|---|---|---|
+| GPU | 16.4 ± 4.3 | 185.1 ± 2.1 | 201.5 ± 4.8 | 3419 |
+| GPU+CPU | 85.6 ± 2.7 | 186.7 ± 2.4 | 272.3 ± 3.6 | 1952 |
+| CPU | 90.4 ± 4.7 | 4909 ± 46 | 4999 ± 46 | 501 |
 
-Khôi phục cả bộ 20 ảnh rồi chạy detection trên emulator mất khoảng 15 phút; segmentation dùng lại ảnh đã khôi phục nên chỉ 13 giây.
+Ảnh 480×640 (12 tile) mất khoảng 3 giây ở chế độ GPU, khoảng 1 phút ở chế độ CPU.
 
 ## Kiến trúc
 
@@ -79,19 +79,28 @@ Khôi phục cả bộ 20 ảnh rồi chạy detection trên emulator mất kho�
 | Model | Input | Output | Dung lượng |
 |---|---|---|---|
 | `clip_encoder_fp32.tflite` | `[1,224,224,3]` đã chuẩn hoá | `[1,512]` | 355 MB |
-| `vlunet_256_fp32.tflite` | `[1,256,256,3]` trong [0,1] + `[1,512]` | `[1,256,256,3]` | 146 MB |
+| `vlunet_256_fp32.tflite` | `[1,256,256,3]` trong [0,1] + `[1,512]` | `[1,256,256,3]`, chưa clamp | 147 MB |
 | `yolo11n_fp32.tflite` | `[1,640,640,3]` | `[1,84,8400]` | 11 MB |
 | `yolo11n-seg_fp32.tflite` | `[1,640,640,3]` | `[1,116,8400]` + `[1,160,160,32]` | 12 MB |
 
-Để graph tương thích GPU delegate, lúc export đã viết lại (không sửa file gốc, sai số kiểm < 1e-4): GDM từ tensor 5D sang 4D, LayerNorm tính trực tiếp trên NCHW, PixelShuffle/Unshuffle thành convolution trọng số cố định, CLIP ViT sang 4D. TFLite GPU Analyzer báo cả hai model tương thích; **chưa chạy thử trên GPU thật**.
+Để hai model chạy trọn trên GPU, lúc export đã viết lại các phép (không sửa mã của tác giả, sai số kiểm < 1e-4):
+
+- GDM từ tensor 5D sang 4D, CLIP ViT sang 4D, LayerNorm tính trực tiếp trên NCHW.
+- PixelShuffle/Unshuffle thành convolution trọng số cố định.
+- L2 normalize thành nhân với `rsqrt`; attention nhiều head tính từng head để mọi tensor có batch = 1; CLIP adapter thành conv 1×1 để không cần broadcasting.
+- Bỏ phép clamp [0,1] cuối model (nó thành op `RELU_0_TO_1` mà GPU không chạy được); app tự clamp.
+
+Cả hai model được GPU nhận toàn bộ (CLIP 2148/2148 node, VLU-Net 6302/6302 node) trên emulator Android 15; **chưa chạy trên GPU điện thoại**.
 
 Ba chế độ benchmark:
 
 | Chế độ | CLIP | VLU-Net |
 |---|---|---|
-| GPU | GPU delegate (fp32) | GPU delegate (fp32) |
-| GPU+CPU | CPU (XNNPACK, 4 luồng) | GPU delegate |
+| GPU | GPU (fp32) | GPU (fp32) |
+| GPU+CPU | CPU (XNNPACK, 4 luồng) | GPU (fp32) |
 | CPU | CPU (XNNPACK, 4 luồng) | CPU (XNNPACK, 4 luồng) |
+
+Thư viện là LiteRT 2.4.1. CPU dùng `Interpreter`; GPU dùng `CompiledModel` (OpenCL, máy không có OpenCL thì OpenGL/WebGPU) và **tắt tự chuyển về CPU**: chế độ GPU hoặc chạy trọn trên GPU, hoặc báo "Không hỗ trợ".
 
 ## Cấu trúc thư mục
 
@@ -143,55 +152,61 @@ APK release được ký nếu có file properties keystore (đường dẫn tro
 ```bash
 cd android
 ./gradlew testDebugUnitTest              # tiling, mAP/IoU/PSNR, resize bicubic (7 test)
-./gradlew connectedDebugAndroidTest      # trên thiết bị: so với Python, ảnh nhỏ hơn 1 tile, GPU (5 test)
+./gradlew connectedDebugAndroidTest      # trên thiết bị: so với Python (CPU, GPU, GPU+CPU), ảnh nhỏ/trong suốt (8 test)
 ```
 
-Test trên thiết bị cần `data/ref/` (do `run_reference.sh` tạo). Nếu emulator tạo bằng `avdmanager` báo `OutOfMemoryError` (heap 16 MB), chạy sau mỗi lần boot:
+Test trên thiết bị cần `data/ref/` (do `run_reference.sh` tạo). Hai test GPU tự bỏ qua (skipped) nếu thiết bị không chạy được GPU. Nếu emulator tạo bằng `avdmanager` báo `OutOfMemoryError` (heap 16 MB), chạy sau mỗi lần boot:
 
 ```bash
 adb root
 adb shell "setprop dalvik.vm.heapgrowthlimit 256m; setprop dalvik.vm.heapsize 576m; stop; start"
 ```
 
+### GPU trên emulator
+
+Chỉ chạy được với system image Android 14 trở lên và cho guest dùng ANGLE; với cấu hình mặc định (và trên image Android 10) chế độ GPU báo "Không hỗ trợ":
+
+```bash
+emulator -avd <tên AVD API 35> -gpu host -feature GLESDynamicVersion,Vulkan,GuestAngle
+```
+
 ## Giới hạn
 
-- Chưa chạy trên điện thoại thật: chưa có số đo GPU và GPU+CPU, chưa kiểm GPU delegate với hai model VLU-Net.
-- Chạy CPU chậm (vài giây mỗi tile). Chồng lấn 128 px cho PSNR cao hơn 0.47 dB so với 32 px nhưng nhiều tile hơn khoảng 53% (`colab/T08_overlap.py`).
+- Chưa chạy trên điện thoại thật. Số GPU trong bảng đo trên emulator dùng GPU của PC; điện thoại sẽ chậm hơn nhiều và thường đi qua OpenCL, một backend chưa được kiểm ở đây.
+- Chạy CPU chậm (vài giây mỗi tile). Chồng lấn 128 px cho PSNR cao hơn 32 px nhưng nhiều tile hơn khoảng 53%. Đo lại trên 40 ảnh không nằm trong bộ test: 32 / 64 / 96 / 128 px cho 28.24 / 28.40 / 28.70 / 28.90 dB (`colab/T08_overlap.py --heldout`).
 - Bộ ảnh test nhỏ (4 ảnh mỗi loại), chọn theo việc có vật thể.
 - APK khoảng 570 MB vì chứa model fp32; khi khôi phục bằng CPU app dùng khoảng 2 GB RAM (nên có máy 6 GB trở lên).
 
 ## Công việc đã thực hiện
 
-Mô tả từng task ở `tasks/T00…T14`, số liệu chi tiết ở [`tasks/NHAT_KY.md`](tasks/NHAT_KY.md). "Xong" nghĩa là đã chạy kiểm trên PC hoặc emulator Android 10; chưa có gì được chạy trên điện thoại thật.
+Mô tả từng task ở `tasks/T00…T14`, số liệu chi tiết ở [`tasks/NHAT_KY.md`](tasks/NHAT_KY.md). "Xong" nghĩa là đã chạy kiểm trên PC hoặc emulator (Android 10 và 15); chưa có gì được chạy trên điện thoại thật.
 
 | Task | Nội dung đã làm | Bằng chứng kiểm | Trạng thái |
 |---|---|---|---|
-| T00 | Android Studio, SDK 35, emulator API 29; môi trường Python trong WSL (thay Colab) | Build debug và release được | Xong; thiếu điện thoại thật |
+| T00 | Android Studio, SDK 35, emulator API 29 và 35; môi trường Python trong WSL (thay Colab) | Build debug và release được | Xong; thiếu điện thoại thật |
 | T01 | Tải repo + weights, nạp `5task_vlunet.ckpt` (`strict=True`, 615 + 628 key) | `colab/T01_*.sh` | Xong |
 | T02 | 20 cặp ảnh test 5 loại; ảnh blur cắt ở độ phân giải gốc | `data/test_images/README.txt` | Xong |
 | T03 | PSNR/SSIM tham chiếu PyTorch; kiểm haze trên 50 ảnh ngẫu nhiên | `T03_reference.py`, `T03_check.py` | Xong |
-| T04 | Export CLIP + VLU-Net sang TFLite fp32, viết lại các phép để graph 4D | Lệch so PyTorch ≤ 0.006 dB; GPU Analyzer tương thích | Xong; GPU thật chưa thử |
+| T04 | Export CLIP + VLU-Net sang TFLite fp32, viết lại các phép để chạy trọn trên GPU | Lệch so PyTorch ≤ 0.006 dB; GPU nhận 100% node | Xong |
 | T05 | Export YOLO11n / seg, decode + mAP bằng numpy | Trùng ultralytics 123/123 (det), 118/118 (seg) | Xong |
 | T06 | Khung app Compose, 4 màn hình, model đặt trong assets | Build được | Xong |
-| T07 | Backend GPU / GPU+CPU / CPU, fp32, suy luận trên 1 thread riêng | CPU chạy; GPU báo "Không hỗ trợ" trên emulator | CPU xong; GPU chưa kiểm |
-| T08 | Chia tile 256, chồng lấn 128, ghép về kích thước gốc; CLIP bicubic anti-alias | Unit test; ảnh trên Android khớp Python 95–103 dB | Xong |
-| T09 | Màn khôi phục: trước/sau, PSNR, thời gian, huỷ, lưu ảnh, chọn ảnh từ máy | Thử khôi phục, xoay, đổi tab, huỷ, bấm liên tục | **"Lưu ảnh" và "Chọn từ thư viện" chưa thử** |
+| T07 | Backend GPU / GPU+CPU / CPU, fp32, suy luận trên 1 thread riêng | Android 15: ảnh GPU và GPU+CPU khớp Python ≥ 92 dB; đổi chế độ 10 lần không tăng bộ nhớ | Xong trên emulator; GPU điện thoại chưa thử |
+| T08 | Chia tile 256, chồng lấn 128, ghép về kích thước gốc; CLIP bicubic anti-alias | Unit test; ảnh trên Android khớp Python; đo chồng lấn trên 40 ảnh tách riêng | Xong |
+| T09 | Màn khôi phục: trước/sau, PSNR, thời gian, huỷ, lưu ảnh, chọn ảnh từ máy; giao diện làm lại | 29 ca thử giao diện bằng adb trên Android 10, đạt cả 29 (ảnh lớn, nhỏ, dài, xám, trong suốt, hỏng; xoay, đổi tab, huỷ, bị giết tiến trình, chọn GPU khi không hỗ trợ, bấm ngẫu nhiên); script tạm, không nằm trong repo | Xong |
 | T10, T11 | Detection và segmentation, mAP trước/sau trên máy | `ParityTest`: mAP tổng lệch Python ≤ 0.001 | Xong |
-| T12 | Benchmark warm-up 5 + 50 lần, bảng và xuất CSV | Chạy trên emulator | CPU xong; GPU / GPU+CPU chờ điện thoại |
-| T13 | 7 unit test + 5 instrumented test đạt | `testDebugUnitTest`, `connectedDebugAndroidTest` | Một phần: chưa có máy thật |
+| T12 | Benchmark warm-up 5 + 50 lần, bảng và xuất CSV | Chạy đủ 3 chế độ trên emulator Android 15 | Xong trên emulator; chờ số điện thoại thật |
+| T13 | 7 unit test + 8 test trên thiết bị; bộ ca thử tay cho Android 10 và cho GPU trên Android 15 | `testDebugUnitTest`, `connectedDebugAndroidTest` | Một phần: chưa có máy thật |
 | T14 | APK release, zip source, ảnh test, hướng dẫn | `deliverables/dong_goi.sh` | Một phần: chưa upload Drive/Teams, `HUONG_DAN.txt` còn 2 link trống |
 
 ## Điểm cần soát (dành cho người review)
 
-1. **GPU trên máy thật.** `ml/Backend.kt` chỉ bật GPU khi `CompatibilityList` báo hỗ trợ; danh sách này dè dặt nên có thể từ chối nhầm máy có GPU. Cân nhắc thử tạo delegate với tuỳ chọn mặc định khi máy không có trong danh sách. Hai model VLU chưa từng chạy với GPU delegate (LiteRT 1.4.2; có op `GELU`, `FULLY_CONNECTED` v5).
+1. **GPU trên điện thoại thật.** Mới chạy trên emulator (OpenGL qua ANGLE). Điện thoại thường dùng OpenCL, chưa kiểm. Vì đã tắt tự chuyển về CPU, máy nào thiếu một phép sẽ báo "Không hỗ trợ" thay vì chạy lẫn CPU.
 2. **Định nghĩa "một phần GPU/CPU"** đang là CLIP trên CPU, VLU-Net trên GPU. Cần chắc thầy chấp nhận cách hiểu này.
-3. **Chọn độ chồng lấn trên tập test.** 128 px được chọn bằng cách đo trên chính 20 ảnh dùng để báo cáo, không phải tập tách riêng, nên mức tăng 0.47 dB có thể lạc quan.
-4. **Phương pháp mAP.** Chuẩn so sánh là YOLO trên ảnh sạch (pseudo ground-truth), mỗi loại 4 ảnh chọn theo vật thể; thiếu sáng quá ít vật thể.
-5. **Mức độ soát code.** Phần lớn Kotlin do agent viết. Đã đọc lại: `Tiler`, `VluNetRestorer`, `YoloDetector`, `Metrics`, `Backend`, `Benchmark`, `Bicubic`, `Images`. Chưa đọc từng dòng: `AppViewModel`, `YoloSegmenter`, `TestImages`, `MainActivity`, `ui/`.
-6. **Chưa thử:** "Lưu ảnh", "Chọn từ thư viện", build lại từ một bản clone mới hoàn toàn.
-7. **Nguyên nhân chưa xác nhận:** lỗi mọi box bằng 0 ở lần detect đầu (đã né, nghi do ART).
-8. **Tài nguyên:** APK khoảng 570 MB, khoảng 2 GB RAM khi chạy CPU.
-9. **Bản quyền:** repo công khai chứa ảnh từ các bộ dữ liệu nghiên cứu, dùng YOLO11 (AGPL-3.0), chưa có file `LICENSE`.
+3. **Phương pháp mAP.** Chuẩn so sánh là YOLO trên ảnh sạch (pseudo ground-truth), mỗi loại 4 ảnh chọn theo vật thể; thiếu sáng quá ít vật thể.
+4. **Soát code.** Phần lớn Kotlin do agent viết rồi được đọc lại; không phải do người đọc từng dòng.
+5. **Nguyên nhân chưa xác nhận:** lỗi mọi box bằng 0 ở lần detect đầu (đã né, nghi do ART).
+6. **Tài nguyên:** APK khoảng 570 MB, khoảng 2 GB RAM khi chạy CPU.
+7. **Bản quyền:** repo công khai chứa ảnh từ các bộ dữ liệu nghiên cứu, dùng YOLO11 (AGPL-3.0), chưa có file `LICENSE`.
 
 ## Lỗi gặp phải và cách sửa
 
@@ -217,11 +232,19 @@ Mô tả từng task ở `tasks/T00…T14`, số liệu chi tiết ở [`tasks/N
 | T14 | `dong_goi.sh` không tạo file zip khi shell đang đặt `MSYS_NO_PATHCONV=1` (zip bị ghi vào `F:\f\...`) | 7-Zip nhận đường dẫn kiểu `/f/...` không được chuyển đổi | Script tự `unset MSYS_NO_PATHCONV`; đóng gói lại đúng chỗ | Đã sửa |
 | T14 | Tạo repo GitHub qua API bị `403 Resource not accessible by personal access token` | Token fine-grained không có quyền Administration (tạo repo) | Chủ tài khoản tạo repo trống `VLU-Net-android` rồi push | Đã sửa |
 | T14 | `git push` bị `403 Permission denied` (cả token cũ và token mới) | Token fine-grained không có quyền `Contents: Read and write` trên repo | Đưa commit vào bản clone của chủ repo và đẩy bằng đăng nhập của chủ repo | Đã né |
+| T07 | GPU Analyzer báo tương thích nhưng chạy thật thì VLU-Net chỉ đưa được 109/2943 phép lên GPU, CLIP bị từ chối | Delegate không có `L2_NORMALIZATION`, không broadcasting `[1,1,512]×[1,512]`, đòi mọi tensor batch = 1 | Viết lại trong `T04_export.py` (nhân `rsqrt`, conv 1×1, attention từng head); lệch so mã gốc ≈ 2e-6 | Đã sửa |
+| T07 | Emulator `-gpu host`: `GL_INVALID_ENUM ... glGetBufferParameteri64v`, cả với model 1 lớp conv | Bộ mã hoá GL phía guest của emulator từ chối lời gọi mà delegate dùng | Dùng image Android 15 với `-feature GuestAngle` | Đã né (chỉ ở emulator) |
+| T07 | TFLite 1.4.2 trên OpenGL: `No shader implementation for transpose` | Backend OpenGL cũ không có `TRANSPOSE` (điện thoại không có OpenCL cũng bị) | Nâng LiteRT 2.4.1, GPU chạy qua `CompiledModel`; nâng Kotlin 2.4.0 để đọc được thư viện | Đã sửa |
+| T07 | `RELU_0_TO_1: Not supported op`, 1 phép của VLU-Net không chạy được trên GPU | Phép clamp [0,1] cuối model | Bỏ clamp khỏi graph; app và `T04_verify.py` tự clamp | Đã sửa |
+| T09 | Chọn PNG trong suốt: ảnh khôi phục có mảng đen | Model chỉ nhận RGB, alpha bị bỏ | Trải lên nền trắng khi đọc ảnh (`loadFromUri`), thêm test | Đã sửa |
+| T09 | File ảnh hỏng báo lỗi lẫn tiếng Anh của hệ thống | In thẳng `exception.message` | Thông báo tiếng Việt | Đã sửa |
+| T12 | Bảng benchmark: số cột CPU gãy dòng giữa chừng | Số 4 chữ số kèm phần thập phân quá rộng | Từ 1000 ms trở lên bỏ phần thập phân | Đã sửa |
 
 ## Nguồn tham khảo và bản quyền
 
 - H. Zeng và cộng sự, *Vision-Language Gradient Descent-driven All-in-One Deep Unfolding Networks*, CVPR 2025 ([arXiv 2503.16930](https://arxiv.org/abs/2503.16930)). Mã và weights: [xianggkl/VLU-Net](https://github.com/xianggkl/VLU-Net).
 - *A Survey on All-in-One Image Restoration: Taxonomy, Evaluation and Future Trends*, IEEE TPAMI 2025: [Harbinzzy/All-in-One-Image-Restoration-Survey](https://github.com/Harbinzzy/All-in-One-Image-Restoration-Survey). Số "Paper" trong bảng PSNR khớp bảng 5 loại suy giảm của survey.
+- [LiteRT](https://github.com/google-ai-edge/LiteRT) (chạy TFLite trên Android).
 - CLIP ViT-B/32 (`laion2b_s34b_b79k`) qua [open_clip](https://github.com/mlfoundations/open_clip).
 - [Ultralytics YOLO11](https://github.com/ultralytics/ultralytics) (giấy phép AGPL-3.0).
 - Ảnh test: SOTS (RESIDE), Rain100L, CBSD68, GoPro, LOL; nguồn từng ảnh trong [`data/test_images/README.txt`](data/test_images/README.txt). Chỉ dùng cho mục đích học tập.

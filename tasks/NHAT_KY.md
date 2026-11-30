@@ -109,3 +109,15 @@ Chạy lại: `colab/T01_setup.sh` → `T01_deps.sh` (WSL) → `~/vlu/venv-ml/bi
 - mAP tổng (trước -> sau): det 0.569 -> 0.763, seg 0.643 -> 0.759 (colab/yolo_ref_results.csv).
 - UI: detection toàn bộ 872 s, segmentation 13 s, benchmark CPU 286 s; GPU/HYBRID "Không hỗ trợ"; xuất CSV được; không crash.
 - Benchmark CPU emulator: CLIP 83.8±2.3, VLU-Net 4917±76, tổng 5001±76 ms/tile.
+
+## 30/11/2026 – GPU chạy thật, bộ ca thử tay, sửa lỗi (thay các mục GPU ở trên)
+- GPU lần chạy thật đầu: VLU-Net chỉ 109/2943 phép lên GPU (L2_NORMALIZATION, broadcasting, batch != 1). Viết lại trong T04_export.py.
+- Emulator -gpu host: lỗi glGetBufferParameteri64v (cả model 1 conv). Android 15 + `-feature GLESDynamicVersion,Vulkan,GuestAngle` thì qua được.
+- TFLite 1.4.2 backend OpenGL không có TRANSPOSE (graph VLU 600, CLIP 303 TRANSPOSE). Đổi sang LiteRT 2.4.1: CPU giữ Interpreter, GPU dùng CompiledModel (fp32, disableAutoFallbackToCpu); Kotlin 2.4.0.
+- Còn 1 phép RELU_0_TO_1 (clamp cuối) -> bỏ khỏi graph; Kotlin readTile và T04_verify tự clamp. Export lại: tflite vs torch 123.72 dB, worst |dPSNR| 0.0059 dB.
+- Kết quả: CLIP 2148/2148, VLU-Net 6302/6302 node trên GPU. Test trên thiết bị 8/8 (Android 15), unit 7/7; ảnh GPU và GPU+CPU so Python 92-106 dB; mAP tổng không đổi.
+- Bộ ca thử Android 10: 27 ca; sửa lỗi PNG trong suốt ra mảng đen, thông báo ảnh hỏng. Trình chọn ảnh của emulator không hiện gì ở mục Recent (chọn qua Downloads).
+- Bộ ca GPU Android 15: 5 loại suy giảm, đổi chế độ, lưu ảnh (92.2 dB so Python), nạp lại model 10 lần (PSS 1072 -> 1084 MB), huỷ, xoay, benchmark, mAP, giết tiến trình, monkey: đạt.
+- Chồng lấn đo lại trên 40 ảnh tách riêng: 32/64/96/128 px = 28.24/28.40/28.70/28.90 dB.
+- Benchmark emulator Android 15 (GPU RTX 4070 của PC), ms/tile: GPU 201.5±4.8, GPU+CPU 272.3±3.6, CPU 4999±46 (deliverables/benchmark_emulator_android15.csv). Không đại diện cho điện thoại.
+- Chạy lại bộ ca thử Android 10 với bản code cuối: 29/29 đạt (TC09 phải so lại bằng `py -X utf8`, script thiếu cờ này; ảnh lưu so Python 94.7 dB). TC28/29: chọn GPU báo "Không hỗ trợ", không crash.

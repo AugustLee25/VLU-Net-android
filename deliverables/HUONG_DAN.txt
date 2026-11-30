@@ -26,10 +26,10 @@ d) Benchmark
      độ lệch chuẩn, min, max. "Xuất CSV" ghi Download/VLUNet_N28_benchmark.csv.
 
 3. ĐỊNH NGHĨA 3 CHẾ ĐỘ BENCHMARK
-- GPU:      CLIP encoder và VLU-Net chạy GPU delegate (fp32, không giảm xuống fp16).
-- GPU+CPU:  CLIP encoder chạy CPU (XNNPACK, 4 luồng), VLU-Net chạy GPU delegate.
+- GPU:      CLIP encoder và VLU-Net chạy trên GPU (LiteRT: OpenCL, máy không có OpenCL thì OpenGL/WebGPU), fp32.
+- GPU+CPU:  CLIP encoder chạy CPU (XNNPACK, 4 luồng), VLU-Net chạy GPU.
 - CPU:      cả hai chạy CPU (XNNPACK, 4 luồng).
-Op nào GPU delegate không hỗ trợ thì TFLite tự đẩy về CPU. Thiết bị không có GPU delegate sẽ hiện "Không hỗ trợ".
+Chế độ GPU không âm thầm đẩy phép tính nào về CPU: máy không chạy trọn model trên GPU thì hiện "Không hỗ trợ".
 
 4. NGUỒN MODEL / WEIGHTS
 - VLU-Net (CVPR 2025): https://github.com/xianggkl/VLU-Net, checkpoint 5task_vlunet.ckpt + clip_tuned.pth
